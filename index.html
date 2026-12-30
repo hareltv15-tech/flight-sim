@@ -347,7 +347,8 @@
                 </div>
 
                 <div class="bg-slate-900/70 rounded-2xl p-3 border border-slate-700/80 space-y-2">
-                    <button id="btn-create-room" type="button" class="touch-btn w-full py-2.5 px-4 rounded-xl bg-gradient-to-l from-cyan-500 to-sky-600 hover:brightness-110 text-white font-black text-sm shadow-lg transition">➕ צור חדר חדש</button>
+                    <button id="btn-quick-public-room" type="button" class="touch-btn w-full py-2.5 px-4 rounded-xl bg-gradient-to-l from-emerald-500 to-teal-600 hover:brightness-110 text-white font-black text-sm shadow-lg transition">🌍 כניסה מהירה לחדר משותף (PUBLIC)</button>
+                    <button id="btn-create-room" type="button" class="touch-btn w-full py-2.5 px-4 rounded-xl bg-gradient-to-l from-cyan-500 to-sky-600 hover:brightness-110 text-white font-black text-sm shadow-lg transition">➕ צור חדר פרטי חדש</button>
                     <div class="flex items-center gap-2 pt-1">
                         <input id="input-room-code" type="text" maxlength="10" placeholder="SKY-1234" class="flex-1 rounded-xl bg-slate-950/90 border border-slate-600 focus:border-cyan-400 focus:outline-none px-3 py-2 text-sm font-black text-cyan-200 uppercase mono text-center">
                         <button id="btn-join-room" type="button" class="touch-btn py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm whitespace-nowrap">הצטרף לחדר</button>
@@ -359,10 +360,16 @@
                         <span class="text-cyan-200 font-bold">קוד חדר פעיל:</span>
                         <span id="online-active-code" class="text-base font-black text-white mono">SKY-0000</span>
                     </div>
-                    <div class="flex items-center justify-between mb-2">
-                        <span class="text-slate-300">טייסים מחוברים:</span>
-                        <span id="online-active-count" class="font-black text-emerald-300 mono">1</span>
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-slate-300">מד שחקנים שהצטרפו:</span>
+                        <span class="font-black text-emerald-300 mono"><span id="online-active-count">1</span> / 12</span>
                     </div>
+                    <div class="w-full h-2.5 rounded-full bg-slate-900 overflow-hidden border border-cyan-400/40 mb-3">
+                        <div id="online-players-meter" class="h-full bg-gradient-to-l from-emerald-400 to-cyan-400 transition-all duration-300" style="width: 8%;"></div>
+                    </div>
+                    <button id="btn-online-start-game" type="button" class="touch-btn w-full py-2.5 mb-2 rounded-xl bg-gradient-to-l from-emerald-500 via-teal-500 to-cyan-500 hover:brightness-110 text-white font-black text-sm shadow-lg transition flex items-center justify-center gap-1.5">
+                        <span>🛫</span><span>התחל טיסה בחדר!</span>
+                    </button>
                     <div class="flex gap-2">
                         <button id="btn-copy-room-code" type="button" class="touch-btn flex-1 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-200 font-bold">📋 העתק קוד</button>
                         <button id="btn-leave-room" type="button" class="touch-btn flex-1 py-1.5 rounded-lg bg-rose-700/80 hover:bg-rose-600 text-white font-bold">🚪 עזוב חדר</button>
@@ -1206,42 +1213,91 @@
                     return root;
                 }
 
-                // State
+                // Core Simulator State
                 const SPLASHDOWN_POS = new THREE.Vector3(1400, -3.2, 1400);
-                let mode = 'hangar', selectedSpec = AIRCRAFT_SPECS[0], selectedSpaceSpec = SPACE_SPECS[0];
-                let missionMode = 'combat', spaceMissionMode = 'space_combat', cameraMode = 0, score = 0;
+                let mode = 'hangar';
+                let missionMode = 'combat';
+                let spaceMissionMode = 'space_combat';
+                let selectedSpec = AIRCRAFT_SPECS[0];
+                let selectedSpaceSpec = SPACE_SPECS[0];
                 let spaceUnlocked = loadSpaceUnlocked();
+                let score = 0;
+                let cameraMode = 0;
                 let touchControlsEnabled = false;
-                try {
-                    if ('ontouchstart' in window || (navigator.maxTouchPoints && navigator.maxTouchPoints > 0)) {
-                        touchControlsEnabled = true;
-                    }
-                } catch (e) {}
+                let gunCd = 0;
+                let uiGunFiring = false;
+                const uiThrottle = { up: false, down: false };
                 const touchAxis = { x: 0, y: 0 };
-
-                const flight = {
-                    pos: new THREE.Vector3(0, 3.2, 420), speed: 0, throttle: 0, afterburner: false,
-                    pitchRate: 0, rollRate: 0, hp: 100, gearDown: true, hasTakenOff: false,
-                    missiles: 12, gunAmmo: 400, euler: new THREE.Euler(0, 0, 0, 'YXZ'), quat: new THREE.Quaternion()
-                };
+                const keys = {};
 
                 const playerGroup = new THREE.Group();
                 playerGroup.position.set(0, 1.5, 0);
                 scene.add(playerGroup);
 
-                const keys = {}, uiThrottle = { up: false, down: false };
-                let uiGunFiring = false, gunCd = 0;
+                const flight = {
+                    pos: new THREE.Vector3(0, 3.2, 420),
+                    euler: new THREE.Euler(0, 0, 0, 'YXZ'),
+                    quat: new THREE.Quaternion(),
+                    speed: 0,
+                    throttle: 0,
+                    pitchRate: 0,
+                    rollRate: 0,
+                    hp: 100,
+                    missiles: 12,
+                    gunAmmo: 400,
+                    afterburner: false,
+                    gearDown: true,
+                    hasTakenOff: false
+                };
+
                 const enemies = [], missiles = [], bullets = [], explosions = [], reentryParticles = [], splashEffects = [];
-                let lockCandidate = null, lockProgress = 0, lockedEnemy = null;
                 let escortC17Mesh = null, reconTargetMesh = null, cargoZoneMesh = null;
                 let spaceStationGroup = null, dockingRingMesh = null, dockingActive = false, dockingComplete = false;
+                let moonMesh = null, moonRingEarth = null, moonRingMoon = null, splashdownRing = null;
+                let moonStage = 0, moonHasDust = false, moonLaunchLocked = false, moonCountdownTimer = null;
+                let splashdownComplete = false, reentryIntensity = 0;
                 let satellitesDeployed = 0, satAllDeployed = false;
-                let moonStage = 0, moonCountdownTimer = null, moonMesh = null, moonRingEarth = null, moonRingMoon = null, splashdownRing = null;
-                let moonHasDust = false, moonLaunchLocked = false, splashdownComplete = false, reentryIntensity = 0;
+                let lockCandidate = null, lockProgress = 0, lockedEnemy = null;
                 let missionCompleteTriggered = false;
 
-                // Online / Multiplayer State & Safe Sync Scaffolding
-                const mpState = { active: false, roomCode: '', callsign: 'PILOT-1', pilotsCount: 1, syncTimer: null };
+                // Online / Multiplayer State & Safe Live Sync
+                const mpState = { active: false, roomCode: '', callsign: 'PILOT-1', pilotsCount: 1, syncTimer: null, unsub: null, userId: null };
+                const remotePlayersGroup = new THREE.Group();
+                scene.add(remotePlayersGroup);
+                const remotePlayersMap = {};
+
+                function clearRemotePlayers() {
+                    Object.keys(remotePlayersMap).forEach(function (id) {
+                        const rp = remotePlayersMap[id];
+                        if (rp && rp.mesh) remotePlayersGroup.remove(rp.mesh);
+                        if (rp && rp.labelEl) rp.labelEl.remove();
+                        delete remotePlayersMap[id];
+                    });
+                }
+
+                function updateRemotePlayerMesh(id, data) {
+                    if (!id || id === mpState.userId) return;
+                    let rp = remotePlayersMap[id];
+                    if (!rp) {
+                        const spec = AIRCRAFT_SPECS.find(function (s) { return s.id === data.specId; }) ||
+                            SPACE_SPECS.find(function (s) { return s.id === data.specId; }) || AIRCRAFT_SPECS[0];
+                        const isSpaceCraft = SPACE_SPECS.some(function (s) { return s.id === data.specId; });
+                        const mesh = isSpaceCraft ? buildSpacecraftMesh(spec) : buildAircraftMesh(spec);
+                        remotePlayersGroup.add(mesh);
+
+                        const layer = document.getElementById('target-brackets-layer');
+                        const labelEl = document.createElement('div');
+                        labelEl.className = 'fixed pointer-events-none z-20 -translate-x-1/2 -translate-y-full hidden';
+                        labelEl.innerHTML = '<span class="px-2 py-0.5 rounded bg-cyan-950/90 text-cyan-200 border border-cyan-400/70 text-[10px] font-black mono">' + (data.callsign || 'PILOT') + '</span>';
+                        if (layer) layer.appendChild(labelEl);
+
+                        rp = { mesh: mesh, labelEl: labelEl, targetPos: new THREE.Vector3(), targetQuat: new THREE.Quaternion(), lastSeen: Date.now() };
+                        remotePlayersMap[id] = rp;
+                    }
+                    rp.targetPos.set(Number(data.x) || 0, Number(data.y) || 0, Number(data.z) || 0);
+                    rp.targetQuat.set(Number(data.qx) || 0, Number(data.qy) || 0, Number(data.qz) || 0, Number(data.qw) || 1);
+                    rp.lastSeen = Date.now();
+                }
 
                 function generateRoomCode() {
                     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -1257,6 +1313,7 @@
                     const panel = document.getElementById('online-active-panel');
                     const activeCode = document.getElementById('online-active-code');
                     const activeCount = document.getElementById('online-active-count');
+                    const meterFill = document.getElementById('online-players-meter');
                     const statusEl = document.getElementById('online-mode-status');
 
                     if (mpState.active) {
@@ -1266,6 +1323,7 @@
                         if (panel) panel.classList.remove('hidden');
                         if (activeCode) activeCode.textContent = mpState.roomCode;
                         if (activeCount) activeCount.textContent = String(mpState.pilotsCount);
+                        if (meterFill) meterFill.style.width = Math.min(100, Math.round((mpState.pilotsCount / 12) * 100)) + '%';
                         if (statusEl) statusEl.textContent = 'מחובר לחדר ' + mpState.roomCode + ' • ' + mpState.callsign;
                     } else {
                         if (badge) badge.classList.add('hidden');
@@ -1282,18 +1340,14 @@
                         mpState.roomCode = code.toUpperCase().trim();
                         mpState.active = true;
                         mpState.pilotsCount = 1;
-                        if (window.FLIGHT_SIM_FIREBASE_DB && typeof window.FLIGHT_SIM_FIREBASE_SYNC === 'function') {
-                            try { window.FLIGHT_SIM_FIREBASE_SYNC(mpState, flight, mode); } catch (e) {}
+                        clearRemotePlayers();
+
+                        if (window.__FS_MP && typeof window.__FS_MP.join === 'function') {
+                            window.__FS_MP.join(mpState, flight, function () { return (mode === 'space-flight' || mode === 'space-hangar') ? selectedSpaceSpec.id : selectedSpec.id; }, updateRemotePlayerMesh, function (cnt) {
+                                mpState.pilotsCount = Math.max(1, cnt);
+                                updateOnlineUI();
+                            });
                         }
-                        if (mpState.syncTimer) clearInterval(mpState.syncTimer);
-                        mpState.syncTimer = setInterval(function () {
-                            try {
-                                if (!mpState.active) return;
-                                if (window.FLIGHT_SIM_FIREBASE_DB && typeof window.FLIGHT_SIM_FIREBASE_SYNC === 'function') {
-                                    window.FLIGHT_SIM_FIREBASE_SYNC(mpState, flight, mode);
-                                }
-                            } catch (e) {}
-                        }, 250);
                         updateOnlineUI();
                         showToast('🌐 התחברת לחדר ' + mpState.roomCode + ' בתור ' + mpState.callsign, 2600);
                     } catch (e) {
@@ -1303,6 +1357,10 @@
 
                 function leaveMultiplayerRoom() {
                     if (mpState.syncTimer) { clearInterval(mpState.syncTimer); mpState.syncTimer = null; }
+                    if (window.__FS_MP && typeof window.__FS_MP.leave === 'function') {
+                        try { window.__FS_MP.leave(); } catch (e) {}
+                    }
+                    clearRemotePlayers();
                     mpState.active = false; mpState.roomCode = ''; mpState.pilotsCount = 1;
                     updateOnlineUI();
                     showToast('יצאת מחדר האונליין.');
@@ -1779,6 +1837,10 @@
                     if (el) el.addEventListener('click', function () { document.getElementById('online-modal').classList.remove('hidden'); updateOnlineUI(); });
                 });
                 document.getElementById('btn-close-online').addEventListener('click', function () { document.getElementById('online-modal').classList.add('hidden'); });
+                document.getElementById('btn-quick-public-room').addEventListener('click', function () {
+                    document.getElementById('input-room-code').value = 'PUBLIC';
+                    joinMultiplayerRoom('PUBLIC');
+                });
                 document.getElementById('btn-create-room').addEventListener('click', function () {
                     const newCode = generateRoomCode();
                     document.getElementById('input-room-code').value = newCode;
@@ -1799,6 +1861,12 @@
                     } catch (e) { showToast('קוד חדר: ' + mpState.roomCode); }
                 });
                 document.getElementById('btn-leave-room').addEventListener('click', leaveMultiplayerRoom);
+                document.getElementById('btn-online-start-game').addEventListener('click', function () {
+                    document.getElementById('online-modal').classList.add('hidden');
+                    if (mode === 'space-hangar') startSpaceFlight();
+                    else if (mode !== 'flight' && mode !== 'space-flight') startFlight();
+                    showToast('🛫 יוצאים לטיסה בחדר ' + mpState.roomCode + ' (' + mpState.pilotsCount + ' טייסים)!', 2600);
+                });
                 ['btn-space-hangar', 'btn-space-flight'].forEach(function (id) { document.getElementById(id).addEventListener('click', openSpaceHangar); });
                 document.getElementById('btn-back-earth-hangar').addEventListener('click', window.returnToHangar);
                 document.getElementById('btn-launch-space').addEventListener('click', startSpaceFlight);
@@ -2238,6 +2306,31 @@
                             ex.mesh.scale.setScalar(1 + t * 12); ex.mesh.material.opacity = Math.max(0, 1 - t);
                             if (ex.age >= ex.maxAge) { scene.remove(ex.mesh); explosions.splice(i, 1); }
                         }
+                        // Smoothly interpolate remote online players and update their callsign labels
+                        if (mpState.active) {
+                            const nowMs = Date.now();
+                            Object.keys(remotePlayersMap).forEach(function (id) {
+                                const rp = remotePlayersMap[id];
+                                if (nowMs - rp.lastSeen > 12000) {
+                                    remotePlayersGroup.remove(rp.mesh);
+                                    if (rp.labelEl) rp.labelEl.remove();
+                                    delete remotePlayersMap[id];
+                                    return;
+                                }
+                                rp.mesh.position.lerp(rp.targetPos, Math.min(1, dt * 10));
+                                rp.mesh.quaternion.slerp(rp.targetQuat, Math.min(1, dt * 10));
+                                if (rp.labelEl && (mode === 'flight' || mode === 'space-flight')) {
+                                    const lv = rp.mesh.position.clone().add(new THREE.Vector3(0, 6, 0)).project(camera);
+                                    if (lv.z <= 1) {
+                                        rp.labelEl.style.left = ((lv.x * 0.5 + 0.5) * window.innerWidth) + 'px';
+                                        rp.labelEl.style.top = ((-lv.y * 0.5 + 0.5) * window.innerHeight) + 'px';
+                                        rp.labelEl.classList.remove('hidden');
+                                    } else {
+                                        rp.labelEl.classList.add('hidden');
+                                    }
+                                }
+                            });
+                        }
                         for (let i = reentryParticles.length - 1; i >= 0; i--) {
                             const p = reentryParticles[i]; p.life -= dt; p.mesh.scale.multiplyScalar(0.95);
                             if (p.life <= 0) { scene.remove(p.mesh); reentryParticles.splice(i, 1); }
@@ -2267,6 +2360,86 @@
             } else {
                 initSimulator();
             }
+        })();
+    </script>
+
+    <!-- Live Multiplayer Cloud Sync Module -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, deleteDoc, collection, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        (function () {
+            let db = null, auth = null, user = null, unsub = null, pushTimer = null, myDocRef = null;
+            const appId = typeof __app_id !== 'undefined' ? __app_id : 'wings-of-steel-3d';
+
+            async function ensureReady() {
+                if (db && user) return true;
+                if (typeof __firebase_config === 'undefined') return false;
+                try {
+                    const cfg = JSON.parse(__firebase_config);
+                    const app = initializeApp(cfg);
+                    auth = getAuth(app);
+                    db = getFirestore(app);
+                    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                        await signInWithCustomToken(auth, __initial_auth_token);
+                    } else {
+                        await signInAnonymously(auth);
+                    }
+                    user = auth.currentUser;
+                    return Boolean(user);
+                } catch (e) {
+                    return false;
+                }
+            }
+
+            window.__FS_MP = {
+                join: async function (mpState, flight, getSpecId, onRemoteUpdate, onCountChange) {
+                    const ok = await ensureReady();
+                    if (!ok || !user || !db) return;
+                    mpState.userId = user.uid;
+                    if (unsub) { unsub(); unsub = null; }
+                    if (pushTimer) { clearInterval(pushTimer); pushTimer = null; }
+
+                    const colPath = collection(db, 'artifacts', appId, 'public', 'data', 'mp_' + mpState.roomCode);
+                    myDocRef = doc(colPath, user.uid);
+
+                    unsub = onSnapshot(colPath, function (snap) {
+                        let count = 0;
+                        const now = Date.now();
+                        snap.forEach(function (d) {
+                            const data = d.data();
+                            if (!data || (now - (data.ts || 0) > 15000)) return;
+                            count++;
+                            if (d.id !== user.uid) onRemoteUpdate(d.id, data);
+                        });
+                        onCountChange(count);
+                    }, function (err) {
+                        console.warn('Multiplayer listener error:', err);
+                    });
+
+                    pushTimer = setInterval(function () {
+                        if (!mpState.active || !myDocRef) return;
+                        setDoc(myDocRef, {
+                            callsign: mpState.callsign,
+                            specId: getSpecId(),
+                            x: Math.round(flight.pos.x * 10) / 10,
+                            y: Math.round(flight.pos.y * 10) / 10,
+                            z: Math.round(flight.pos.z * 10) / 10,
+                            qx: Math.round(flight.quat.x * 1000) / 1000,
+                            qy: Math.round(flight.quat.y * 1000) / 1000,
+                            qz: Math.round(flight.quat.z * 1000) / 1000,
+                            qw: Math.round(flight.quat.w * 1000) / 1000,
+                            ts: Date.now()
+                        }).catch(function () {});
+                    }, 180);
+                },
+                leave: function () {
+                    if (pushTimer) { clearInterval(pushTimer); pushTimer = null; }
+                    if (unsub) { unsub(); unsub = null; }
+                    if (myDocRef) { deleteDoc(myDocRef).catch(function () {}); myDocRef = null; }
+                }
+            };
         })();
     </script>
 </body>
