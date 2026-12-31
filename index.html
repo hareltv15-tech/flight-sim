@@ -2024,12 +2024,14 @@
                                         fireEnemyProjectile(en.mesh.position, flight.pos, false);
                                     }
                                 } else if (missionMode === 'bombing') {
-                                    if (!en.radarAlerted && distToPlayer < 1100) {
+                                    // Low-altitude stealth: enemy radar only detects you if you fly high (y > 120) or after you destroy a base
+                                    const detectedByHeight = flight.pos.y > 120 && distToPlayer < 1100;
+                                    if (!en.radarAlerted && detectedByHeight) {
                                         en.radarAlerted = true;
                                         scrambleInterceptors(en.mesh.position, 2);
                                     }
                                     en.fireCd = (en.fireCd || 2.0) - dt;
-                                    if (en.fireCd <= 0 && distToPlayer < 1100) {
+                                    if (en.radarAlerted && en.fireCd <= 0 && distToPlayer < 1100) {
                                         en.fireCd = 2.4 + Math.random() * 1.6;
                                         const muzzlePos = en.mesh.position.clone().add(new THREE.Vector3(0, 32, 0));
                                         fireEnemyProjectile(muzzlePos, flight.pos, false);
@@ -2107,8 +2109,15 @@
                                     if (b.mesh.position.distanceTo(enemies[j].mesh.position) < 34) {
                                         enemies[j].hp -= 28; spawnExplosion(b.mesh.position.clone(), 2.2);
                                         if (enemies[j].hp <= 0) {
-                                            spawnExplosion(enemies[j].mesh.position.clone(), 6); SoundEngine.playExplosion();
+                                            const destroyedPos = enemies[j].mesh.position.clone();
+                                            const wasBase = !enemies[j].isSpace && missionMode === 'bombing';
+                                            spawnExplosion(destroyedPos, 6); SoundEngine.playExplosion();
                                             scene.remove(enemies[j].mesh); enemies[j].bracketEl.remove(); enemies.splice(j, 1);
+                                            if (wasBase && enemies.length > 0) {
+                                                // Alert remaining bases and scramble interceptors when a base is destroyed
+                                                enemies.forEach(function (rem) { if (!rem.isInterceptor) rem.radarAlerted = true; });
+                                                scrambleInterceptors(destroyedPos, 2);
+                                            }
                                             score += 200; document.getElementById('hud-score').textContent = String(score);
                                             document.getElementById('hud-enemies').textContent = String(enemies.length);
                                             if (enemies.length === 0 && !inSpace && (missionMode === 'combat' || missionMode === 'bombing' || missionMode === 'naval' || missionMode === 'escort')) {
@@ -2133,8 +2142,14 @@
                                 let hit = false;
                                 for (let j = enemies.length - 1; j >= 0; j--) {
                                     if (ms.mesh.position.distanceTo(enemies[j].mesh.position) < 48) {
-                                        spawnExplosion(enemies[j].mesh.position.clone(), 6); SoundEngine.playExplosion();
+                                        const destroyedPos = enemies[j].mesh.position.clone();
+                                        const wasBase = !enemies[j].isSpace && missionMode === 'bombing';
+                                        spawnExplosion(destroyedPos, 6); SoundEngine.playExplosion();
                                         scene.remove(enemies[j].mesh); enemies[j].bracketEl.remove(); enemies.splice(j, 1);
+                                        if (wasBase && enemies.length > 0) {
+                                            enemies.forEach(function (rem) { if (!rem.isInterceptor) rem.radarAlerted = true; });
+                                            scrambleInterceptors(destroyedPos, 2);
+                                        }
                                         score += 250; document.getElementById('hud-score').textContent = String(score);
                                         document.getElementById('hud-enemies').textContent = String(enemies.length);
                                         if (enemies.length === 0 && !inSpace && (missionMode === 'combat' || missionMode === 'bombing' || missionMode === 'naval' || missionMode === 'escort')) {
