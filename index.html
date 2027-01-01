@@ -1099,7 +1099,7 @@
                 let satellitesDeployed = 0, satAllDeployed = false;
                 let lockCandidate = null, lockProgress = 0, lockedEnemy = null;
                 let missionCompleteTriggered = false;
-
+                let returnToBaseActive = false;
                 // Online / Multiplayer State
                 const mpState = { active: false, roomCode: '', callsign: 'PILOT-1', pilotsCount: 1, syncTimer: null, unsub: null, userId: null };
                 const remotePlayersGroup = new THREE.Group();
@@ -1371,6 +1371,7 @@
                     lockCandidate = null; lockProgress = 0; lockedEnemy = null;
                     moonStage = 0; moonHasDust = false; moonLaunchLocked = false; splashdownComplete = false; reentryIntensity = 0;
                     missionCompleteTriggered = false;
+                    returnToBaseActive = false;
                     SoundEngine.setReentryRoar(0);
                     ['reentry-banner', 'return-base-banner', 'btn-deploy-sat', 'btn-collect-dust', 'btn-dock-station', 'btn-recon-photo', 'btn-drop-cargo', 'hud-sat-wrap', 'hud-moon-wrap', 'hud-station-wrap', 'moon-marker-el', 'ufo-marker-el'].forEach(function (id) {
                         const el = document.getElementById(id); if (el) el.classList.add('hidden');
@@ -1469,7 +1470,32 @@
                     const fl = document.getElementById('recon-flash');
                     if (fl) { fl.style.opacity = '0.9'; setTimeout(function () { fl.style.opacity = '0'; }, 140); }
                     score += 1200; document.getElementById('hud-score').textContent = String(score);
-                    showCompletionModal('📷', 'צילום מודיעיני הושלם!', 'היעד צולם בהצלחה', 'יעד ריגול', 'מוצלח', '+1200');
+                    scene.remove(reconTargetMesh); reconTargetMesh = null;
+                    document.getElementById('btn-recon-photo').classList.add('hidden');
+                    activateReturnToBase('צילום הושלם! חזור לנחיתה בבסיס הבית!');
+                }
+
+                function dropCargo() {
+                    if (mode !== 'flight' || missionMode !== 'cargo' || !cargoZoneMesh) return;
+                    const d = Math.hypot(flight.pos.x - cargoZoneMesh.position.x, flight.pos.z - cargoZoneMesh.position.z);
+                    if (d > 500) { showToast('טוס מעל אזור ההצנחה (' + Math.round(d) + ' מ׳)!'); return; }
+                    score += 1200; document.getElementById('hud-score').textContent = String(score);
+                    scene.remove(cargoZoneMesh); cargoZoneMesh = null;
+                    document.getElementById('btn-drop-cargo').classList.add('hidden');
+                    activateReturnToBase('ההצנחה הושלמה! חזור לנחיתה בבסיס הבית!');
+                }
+
+                function activateReturnToBase(msg) {
+                    if (returnToBaseActive) return;
+                    returnToBaseActive = true;
+                    const banner = document.getElementById('return-base-banner');
+                    const txt = document.getElementById('return-base-text');
+                    if (txt) txt.textContent = msg;
+                    if (banner) banner.classList.remove('hidden');
+                    const objEl = document.getElementById('hud-mission-obj');
+                    if (objEl) objEl.textContent = 'חזור לנחיתה בבסיס הבית';
+                    SoundEngine.playVictory();
+                    showToast('🛬 ' + msg, 3600);
                 }
 
                 function dropCargo() {
@@ -1857,8 +1883,15 @@
                                         flight.pos.y = 3.2; if (flight.euler.x < 0) flight.euler.x = 0;
                                         if (missionMode === 'landing' && flight.hasTakenOff && flight.speed < 85) {
                                             showCompletionModal('🛬', 'נחיתה מושלמת!', 'נחתת בשלום בבסיס הבית', 'בסיס הבית', 'גלגלים', '+1000');
+                                        } else if (returnToBaseActive && flight.hasTakenOff && flight.speed < 110) {
+                                            showCompletionModal('🏆', 'המשימה הושלמה!', 'ביצעת את היעד ונחתת בשלום בבסיס הבית', 'בסיס הבית', 'נחיתה', '+1500');
                                         }
                                     }
+                                }
+                                if (returnToBaseActive) {
+                                    const homePos = new THREE.Vector3(0, 6, 0);
+                                    const dHome = Math.round(Math.hypot(flight.pos.x, flight.pos.z));
+                                    projectMarker(document.getElementById('moon-marker-el'), document.getElementById('moon-marker-label'), homePos, 'נחיתה בבסיס ' + dHome + 'm');
                                 }
                                 document.getElementById('hud-home-dist').textContent = Math.round(Math.hypot(flight.pos.x, flight.pos.z)) + 'm';
                             } else if (spaceMissionMode === 'moon' || spaceMissionMode === 'spacex') {
@@ -2121,7 +2154,7 @@
                                             score += 200; document.getElementById('hud-score').textContent = String(score);
                                             document.getElementById('hud-enemies').textContent = String(enemies.length);
                                             if (enemies.length === 0 && !inSpace && (missionMode === 'combat' || missionMode === 'bombing' || missionMode === 'naval' || missionMode === 'escort')) {
-                                                showCompletionModal('🏆', 'המשימה הושלמה!', 'כל המטרות הושמדו בהצלחה', 'זירת קרב', 'ניצחון', '+1500');
+                                                activateReturnToBase('כל המטרות הושמדו! חזור לנחיתה בבסיס הבית!');
                                             } else if (enemies.length === 0 && inSpace && spaceMissionMode === 'asteroids') {
                                                 showCompletionModal('☄️', 'השדה נוקה!', 'כל האסטרואידים הושמדו', 'חלל', 'ניצחון', '+1500');
                                             }
@@ -2153,7 +2186,7 @@
                                         score += 250; document.getElementById('hud-score').textContent = String(score);
                                         document.getElementById('hud-enemies').textContent = String(enemies.length);
                                         if (enemies.length === 0 && !inSpace && (missionMode === 'combat' || missionMode === 'bombing' || missionMode === 'naval' || missionMode === 'escort')) {
-                                            showCompletionModal('🏆', 'המשימה הושלמה!', 'כל המטרות הושמדו בהצלחה', 'זירת קרב', 'ניצחון', '+1500');
+                                            activateReturnToBase('כל המטרות הושמדו! חזור לנחיתה בבסיס הבית!');
                                         } else if (enemies.length === 0 && inSpace && spaceMissionMode === 'asteroids') {
                                             showCompletionModal('☄️', 'השדה נוקה!', 'כל האסטרואידים הושמדו', 'חלל', 'ניצחון', '+1500');
                                         }
